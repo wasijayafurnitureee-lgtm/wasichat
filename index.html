@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WasiChat - Chat & Telpon Teman</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial;background:#eef2f5}header{background:#0084ff;color:#fff;padding:12px;text-align:center;font-weight:bold;font-size:20px}
+#namaBox{background:#fff;padding:10px;display:flex;gap:8px}input,button{padding:10px;border-radius:10px;border:1px solid #ddd}button{background:#0084ff;color:#fff;border:none;font-weight:bold}
+#chat{height:55vh;overflow:auto;padding:10px;background:#fff;margin:10px;border-radius:12px}
+.msg{margin:8px 0;padding:10px;border-radius:12px;background:#f1f1f1;max-width:85%}.me{background:#d6ecff;margin-left:auto;text-align:right}
+img.chatimg{max-width:220px;border-radius:10px;display:block;margin-top:6px}
+#bar{display:flex;gap:6px;padding:10px;background:#fff;position:fixed;bottom:0;left:0;right:0}
+#bar input{flex:1}#callBox{display:none;position:fixed;inset:0;background:#111;color:#fff;text-align:center;padding-top:80px}
+#callBox button{margin:8px;padding:14px 20px;border-radius:50px}#online{font-size:12px;background:#fff;padding:6px 10px}
+</style></head><body>
+<header>WasiChat - IMO Style</header>
+<div id="online">Online: -</div>
+<div id="namaBox"><input id="nama" placeholder="Nama kamu, misal Wasi"><button onclick="gabung()">Gabung</button>
+<label style="background:#00c853;color:#fff;padding:10px;border-radius:10px">📷 Foto Profil<input type="file" id="fotoProfil" accept="image/*" hidden></label>
+<img id="previewProfil" style="width:45px;height:45px;border-radius:50%;object-fit:cover;display:none"></div>
+<div id="chat"></div>
+<div id="bar">
+<input id="pesan" placeholder="Ketik chat...">
+<label style="background:#eee;padding:10px;border-radius:10px">📷<input type="file" id="fotoChat" accept="image/*" hidden></label>
+<button onclick="kirim()">Kirim</button>
+<button onclick="telpon()" style="background:#00c853">📞 Telpon</button>
+</div>
+<div id="callBox"><h2 id="callText">Memanggil...</h2><p id="timer">00:00</p><video id="localVideo" autoplay muted playsinline style="width:120px;border-radius:10px;background:#333"></video><video id="remoteVideo" autoplay playsinline style="width:90%;max-width:400px;border-radius:12px;background:#222;display:block;margin:15px auto"></video><br>
+<button onclick="terima()" style="background:#00c853">Terima</button><button onclick="tutupTelpon()" style="background:red">Tutup</button></div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+let socket, nama='Wasi', timerInt, detik=0, pc, localStream;
+function gabung(){ nama=document.getElementById('nama').value||'Wasi'; socket=io(); socket.emit('join',nama);
+socket.on('chat',tampil); socket.on('online',d=>document.getElementById('online').innerText='Online: '+d.join(', '));
+socket.on('incoming-call',()=>{document.getElementById('callBox').style.display='block';document.getElementById('callText').innerText='Ada panggilan masuk...';});
+socket.on('call-accepted',()=>{document.getElementById('callText').innerText='Tersambung...';mulaiTimer();});
+socket.on('call-ended',tutupTelpon); socket.on('signal',async d=>{ if(!pc) await buatPC(); if(d.offer) await pc.setRemoteDescription(d.offer); if(d.answer) await pc.setRemoteDescription(d.answer); if(d.candidate) await pc.addIceCandidate(d.candidate); });
+alert('Berhasil gabung sebagai '+nama); }
+function tampil(d){ let c=document.getElementById('chat'); let div=document.createElement('div'); div.className='msg'+(d.nama==nama?' me':''); div.innerHTML='<b>'+d.nama+'</b><br>'+(d.teks||''); if(d.foto) div.innerHTML+='<img class="chatimg" src="'+d.foto+'">'; c.appendChild(div); c.scrollTop=c.scrollHeight; }
+async function uploadFoto(file){ let fd=new FormData(); fd.append('photo',file); let r=await fetch('/upload',{method:'POST',body:fd}); let j=await r.json(); return j.url; }
+document.getElementById('fotoProfil').addEventListener('change',async e=>{ let url=await uploadFoto(e.target.files[0]); let img=document.getElementById('previewProfil'); img.src=url; img.style.display='block'; alert('Foto profil diganti!'); });
+document.getElementById('fotoChat').addEventListener('change',async e=>{ let url=await uploadFoto(e.target.files[0]); let data={nama,teks:'📷 Foto',foto:url}; tampil(data); socket.emit('chat',data); });
+function kirim(){ let t=document.getElementById('pesan').value; if(!t) return; let data={nama,teks:t}; tampil(data); if(socket) socket.emit('chat',data); document.getElementById('pesan').value=''; }
+async function buatPC(){ pc=new RTCPeerConnection(); localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:true}); localStream.getTracks().forEach(tr=>pc.addTrack(tr,localStream)); document.getElementById('localVideo').srcObject=localStream; pc.ontrack=e=>document.getElementById('remoteVideo').srcObject=e.streams[0]; pc.onicecandidate=e=>{ if(e.candidate) socket.emit('signal',{candidate:e.candidate}); }; return pc; }
+async function telpon(){ if(!socket) return alert('Gabung dulu!'); document.getElementById('callBox').style.display='block'; document.getElementById('callText').innerText='Memanggil teman...'; socket.emit('call-user',{dari:nama}); await buatPC(); let offer=await pc.createOffer(); await pc.setLocalDescription(offer); socket.emit('signal',{offer}); }
+async function terima(){ if(!socket) return; await buatPC(); socket.emit('call-accept'); document.getElementById('callText').innerText='Tersambung...'; mulaiTimer(); }
+function mulaiTimer(){ clearInterval(timerInt); detik=0; timerInt=setInterval(()=>{ detik++; let m=String(Math.floor(detik/60)).padStart(2,'0'); let s=String(detik%60).padStart(2,'0'); document.getElementById('timer').innerText=m+':'+s; },1000); }
+function tutupTelpon(){ document.getElementById('callBox').style.display='none'; clearInterval(timerInt); if(pc) pc.close(); pc=null; if(socket) socket.emit('call-end'); }
+</script></body></html>
